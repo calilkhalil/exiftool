@@ -7,6 +7,7 @@ through -@ unless specifically testing the Windows command line.
 import ctypes
 import datetime
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -15,6 +16,7 @@ import unittest
 
 
 ROOT = Path(sys.argv.pop(1)).resolve()
+CLI = ROOT / os.environ.get("EXIFTOOL_CLI", "exiftool")
 SOURCE = (ROOT / "t/images/Writer.jpg").read_bytes()
 EMOJI = "photo needed 💢💢.jpg"
 WINDOWS = sys.platform == "win32"
@@ -29,7 +31,7 @@ def run(cmd, data=b""):
 
 
 def cli(*args, direct=False):
-    command = ["perl", str(ROOT / "exiftool"), "-config", "", "-q", "-charset", "filename=utf8"]
+    command = ["perl", str(CLI), "-config", "", "-q", "-charset", "filename=utf8"]
     if direct:
         return run([*command, *map(str, args)])
     data = "".join(f"{arg}\n" for arg in args).encode("utf-8")
@@ -45,7 +47,9 @@ class WindowsNames(unittest.TestCase):
         self.file.write_bytes(SOURCE)
 
     def check_names(self, path, *names, direct=False):
-        rows = json.loads(cli("-j", "-FileName", "-FileType", path, direct=direct))
+        data = cli("-j", "-FileName", "-FileType", path, direct=direct)
+        self.assertTrue(data, f"No output for {path}")
+        rows = json.loads(data)
         self.assertCountEqual([(r["FileName"], r["FileType"]) for r in rows],
                               [(name, "JPEG") for name in names])
         self.assertEqual(self.file.read_bytes(), SOURCE)
@@ -72,6 +76,17 @@ class WindowsNames(unittest.TestCase):
         (self.folder / "photo.jpg").write_bytes(SOURCE)
         (self.folder / "photo.jpg_original").write_bytes(SOURCE)
         self.check_names(self.folder / "photo*.jpg", EMOJI, "photo.jpg")
+
+    @unittest.skipUnless(WINDOWS, "Windows wildcard matching")
+    def test_question_marks(self):
+        name = "日本_😀.jpg"
+        (self.folder / name).write_bytes(SOURCE)
+        self.check_names(self.folder / "日本_??.jpg", name)
+
+    @unittest.skipUnless(WINDOWS, "Windows wildcard matching")
+    def test_no_match(self):
+        with self.assertRaisesRegex(AssertionError, "No matching files"):
+            cli("-FileName", self.folder / "absent*.jpg")
 
     def test_unicode_directory(self):
         sub = self.folder / "🎉"
@@ -131,7 +146,7 @@ class WindowsNames(unittest.TestCase):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
-    print("ExifTool", cli("-ver").decode().strip(), flush=True)
+    print(CLI.name, cli("-ver").decode().strip(), flush=True)
     if WINDOWS:
         with tempfile.TemporaryDirectory() as probe:
             path = Path(probe) / EMOJI

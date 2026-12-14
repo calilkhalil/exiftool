@@ -7,6 +7,19 @@ permissions:
   contents: read
 
 jobs:
+  current-perl:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Candidate with runner Perl
+        run: |
+          perl -V:version -V:archname
+          $env:TEMP = $env:RUNNER_TEMP
+          $env:TMP = $env:RUNNER_TEMP
+          python .github/windows-unicode.py .
   reproduce:
     runs-on: windows-2025
     timeout-minutes: 12
@@ -52,4 +65,11 @@ jobs:
         continue-on-error: true
         run: python .github/windows-unicode.py ../pr379
       - name: Upstream (13.68)
+        continue-on-error: true
         run: python .github/windows-unicode.py ../release
+      - name: Candidate (13.68 + wide directory enumeration)
+        run: python .github/windows-unicode.py .
+      - name: Candidate (Windows bundle script)
+        env:
+          EXIFTOOL_CLI: windows_exiftool
+        run: python .github/windows-unicode.py .
