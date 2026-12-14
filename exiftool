@@ -380,6 +380,10 @@ sub Cleanup() {
 # main script
 #
 
+if ($^O eq 'MSWin32' and grep(/\?\?/, @ARGV) and eval { require Image::ExifTool::Windows }) {
+    Image::ExifTool::Windows::RestoreFileNames(\@ARGV);
+}
+
 # isolate arguments common to all commands
 if (grep /^-common_args$/i, @ARGV) {
     my (@newArgs, $common, $end);
@@ -4350,10 +4354,10 @@ sub ScanDir($$;$)
         @fileList = readdir(DIR_HANDLE);
         closedir(DIR_HANDLE);
         if (defined $done) {
-            # issue warning if some names would have required Win32::FindFile
+            # issue warning if some names would have required wide-character support
             foreach $file ($dir, @fileList) {
                 next unless $file =~ /[\?\x80-\xff]/;
-                WarnOnce("Install Win32::FindFile to support Windows Unicode file names in directories\n");
+                WarnOnce("Install Win32::API and Win32API::File to support Windows Unicode file names in directories\n");
                 last;
             }
         }
@@ -4454,17 +4458,11 @@ sub FindFileWindows($$)
     local $SIG{'__WARN__'} = sub { $evalWarning = $_[0] };
     my @files;
     eval {
-        my @names = Image::ExifTool::Windows::FindFiles($et, $wildfile) or return;
+        my @names = Image::ExifTool::Windows::FindFiles($et, $wildfile, $wildname) or return;
         # (apparently this isn't always sorted, so do a case-insensitive sort here)
         @names = sort { uc($a) cmp uc($b) } @names;
-        my ($rname, $nm);
-        # replace "\?" with ".", and "\*" with ".*" for regular expression
-        ($rname = quotemeta Image::ExifTool::Windows::MatchName($et, $wildname)) =~ s/\\\?/./g;
-        $rname =~ s/\\\*/.*/g;
+        my $nm;
         foreach $nm (@names) {
-            # make sure that FindFile behaves
-            # (otherwise "*.jpg" matches things like "a.jpg_original"!)
-            next unless Image::ExifTool::Windows::MatchName($et, $nm) =~ /^$rname$/i;
             next if $nm eq '.' or $nm eq '..';  # don't match "." and ".."
             my $file = "$dir$nm";       # add back directory name
             push @files, $file;

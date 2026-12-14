@@ -72,10 +72,22 @@ class WindowsNames(unittest.TestCase):
         other.write_bytes(SOURCE)
         self.check_names(self.file, EMOJI)
         self.check_names(self.file, EMOJI, direct=True)
+        if WINDOWS:
+            # An intentional wildcard should still select both files.
+            self.check_names(self.folder / "photo needed ????.jpg", EMOJI, other.name, direct=True)
         cli("-Artist=target", self.file, direct=True)
         self.assertEqual(other.read_bytes(), SOURCE)
         self.assertFalse(Path(str(other) + "_original").exists())
         self.assertEqual(cli("-s3", "-Artist", self.file).strip(), b"target")
+
+    @unittest.skipUnless(WINDOWS, "Windows wildcard matching")
+    def test_filename_charset(self):
+        path = self.folder / "café_🎉.jpg"
+        path.write_bytes(SOURCE)
+        args = f"-j\n-FileName\n{self.folder}/café*.jpg\n".encode("cp1252")
+        rows = json.loads(run(["perl", str(CLI), "-config", "", "-q", "-charset",
+                               "filename=latin", "-@", "-"], args))
+        self.assertEqual([r["FileName"] for r in rows], [path.name])
 
     def test_directory(self):
         for name in ("plain.jpg", "photo_中文测试.jpg"):
@@ -157,13 +169,24 @@ class WindowsNames(unittest.TestCase):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
-    print(CLI.name, cli("-ver").decode().strip(), flush=True)
+    version = cli("-ver").decode().strip()
+    print(CLI.name, version, flush=True)
     if WINDOWS:
         with tempfile.TemporaryDirectory() as probe:
             path = Path(probe) / EMOJI
             path.write_bytes(SOURCE)
             buf = ctypes.create_unicode_buffer(32768)
             size = ctypes.windll.kernel32.GetShortPathNameW(str(path), buf, len(buf))
-            print("8.3 alias for fixture:", Path(buf.value).name if size else "unavailable",
-                  flush=True)
-    unittest.main(verbosity=2)
+            short = Path(buf.value).name if size else "unavailable"
+            print("GetShortPathNameW:", short, flush=True)
+    result = unittest.main(verbosity=2, exit=False).result
+    failures = [test._testMethodName[5:] for test, _ in result.failures + result.errors]
+    if WINDOWS and "GITHUB_STEP_SUMMARY" in os.environ:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            print(f"### {ROOT.name} / {CLI.name} {version}", file=summary)
+            print(f"GetShortPathNameW: `{short}`  ", file=summary)
+            print(f"Passed: {result.testsRun - len(failures) - len(result.skipped)}/{result.testsRun}",
+                  file=summary)
+            if failures:
+                print("\nFailed: " + ", ".join(failures), file=summary)
+    sys.exit(not result.wasSuccessful())
