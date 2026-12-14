@@ -66,6 +66,17 @@ class WindowsNames(unittest.TestCase):
     def test_command_line(self):
         self.check_names(self.file, EMOJI, direct=True)
 
+    def test_similar_names(self):
+        # A lossy conversion of the two emoji to ???? also matches 1234.
+        other = self.folder / "photo needed 1234.jpg"
+        other.write_bytes(SOURCE)
+        self.check_names(self.file, EMOJI)
+        self.check_names(self.file, EMOJI, direct=True)
+        cli("-Artist=target", self.file, direct=True)
+        self.assertEqual(other.read_bytes(), SOURCE)
+        self.assertFalse(Path(str(other) + "_original").exists())
+        self.assertEqual(cli("-s3", "-Artist", self.file).strip(), b"target")
+
     def test_directory(self):
         for name in ("plain.jpg", "photo_中文测试.jpg"):
             (self.folder / name).write_bytes(SOURCE)
