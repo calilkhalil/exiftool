@@ -15,6 +15,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Match the Perl version in issue 375
+        run: |
+          $url = 'https://strawberryperl.com/download/5.32.1.1/strawberry-perl-5.32.1.1-64bit-portable.zip'
+          Invoke-WebRequest $url -OutFile Strawberry.zip
+          if ((Get-FileHash Strawberry.zip).Hash -ne '692646105b0f5e058198a852dc52a48f1cebcaf676d63bbdeae12f4eaee9bf5c') { throw 'Invalid Perl digest' }
+          7z x Strawberry.zip -oC:\perl532 -bso0
+          'C:\perl532\c\bin' >> $env:GITHUB_PATH
+          'C:\perl532\perl\site\bin' >> $env:GITHUB_PATH
+          'C:\perl532\perl\bin' >> $env:GITHUB_PATH
       - name: Prepare Win32 modules
         run: |
           perl -V:version -V:archname
