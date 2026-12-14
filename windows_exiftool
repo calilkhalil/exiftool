@@ -372,6 +372,10 @@ sub Cleanup() {
 # main script
 #
 
+if ($^O eq 'MSWin32' and grep(/\?\?/, @ARGV) and eval { require Image::ExifTool::Windows }) {
+    Image::ExifTool::Windows::RestoreFileNames(\@ARGV);
+}
+
 # add arguments embedded in filename (Windows .exe version only)
 if ($exePath =~ /\(([^\\\/]+)\)(.exe|.pl)?$/i) {
     my $argstr = $1;
@@ -1111,7 +1115,7 @@ for (;;) {
         if (HasWildcards($trkfile)) {
             # CORE::glob() splits on white space, so use File::Glob if possible
             my @trks;
-            if ($^O eq 'MSWin32' and eval { require Win32::FindFile }) {
+            if ($^O eq 'MSWin32' and eval { require Image::ExifTool::Windows }) {
                 # ("-charset filename=UTF8" must be set for this to work with Unicode file names)
                 @trks = FindFileWindows($mt, $trkfile);
             } elsif (eval { require File::Glob }) {
@@ -1471,7 +1475,7 @@ for (;;) {
         next;
     }
     if ($doGlob and HasWildcards($_)) {
-        if ($^O eq 'MSWin32' and eval { require Win32::FindFile }) {
+        if ($^O eq 'MSWin32' and eval { require Image::ExifTool::Windows }) {
             push @files, FindFileWindows($mt, $_);
         } else {
             # glob each filespec if necessary - MK/20061010
@@ -4316,26 +4320,25 @@ sub ScanDir($$;$)
         $utf8Name = 1;
     }
     return if $ignore{$dir};
-    # use Win32::FindFile on Windows if available
-    # (ReadDir will croak if there is a wildcard, so check for this)
+    # use wide-character directory enumeration on Windows if available
     if ($^O eq 'MSWin32' and not HasWildcards($dir)) {
         undef $evalWarning;
         local $SIG{'__WARN__'} = sub { $evalWarning = $_[0] };;
         if (CheckUTF8($dir, $enc) >= 0) {
-            if (eval { require Win32::FindFile }) {
+            if (eval { require Image::ExifTool::Windows }) {
                 eval {
-                    @fileList = Win32::FindFile::ReadDir($dir);
-                    $_ = $_->cFileName foreach @fileList;
+                    my $pattern = $dir . ($dir =~ m{/$} ? '*' : '/*');
+                    @fileList = Image::ExifTool::Windows::FindFiles($et, $pattern);
                 };
                 $@ and $evalWarning = $@;
                 if ($evalWarning) {
                     chomp $evalWarning;
                     $evalWarning =~ s/ at .*//s;
-                    Warning($et,"[Win32::FindFile] $evalWarning - $dir");
+                    Warning($et,"$evalWarning - $dir");
                     $winSurrogate = 1 if $evalWarning =~ /surrogate/;
                 } else {
                     $et->Options(CharsetFileName => 'UTF8');    # now using UTF8
-                    $utf8Name = 1;  # ReadDir returns UTF-8 file names
+                    $utf8Name = 1;  # FindFiles returns UTF-8 file names
                     $done = 1;
                 }
             } else {
@@ -4352,10 +4355,10 @@ sub ScanDir($$;$)
         @fileList = readdir(DIR_HANDLE);
         closedir(DIR_HANDLE);
         if (defined $done) {
-            # issue warning if some names would have required Win32::FindFile
+            # issue warning if some names would have required wide-character support
             foreach $file ($dir, @fileList) {
                 next unless $file =~ /[\?\x80-\xff]/;
-                WarnOnce("Install Win32::FindFile to support Windows Unicode file names in directories\n");
+                WarnOnce("Install Win32::API and Win32API::File to support Windows Unicode file names in directories\n");
                 last;
             }
         }
@@ -4436,7 +4439,7 @@ sub ScanDir($$;$)
 # Inputs: 0) ExifTool ref, 1) file name with wildcards
 # Returns: list of matching file names
 # Notes:
-# 1) Win32::FindFile must already be loaded
+# 1) Image::ExifTool::Windows must already be loaded
 # 2) Sets flag in %utf8FileName for each file found
 sub FindFileWindows($$)
 {
@@ -4456,18 +4459,11 @@ sub FindFileWindows($$)
     local $SIG{'__WARN__'} = sub { $evalWarning = $_[0] };
     my @files;
     eval {
-        my @names = Win32::FindFile::FindFile($wildfile) or return;
+        my @names = Image::ExifTool::Windows::FindFiles($et, $wildfile, $wildname) or return;
         # (apparently this isn't always sorted, so do a case-insensitive sort here)
         @names = sort { uc($a) cmp uc($b) } @names;
-        my ($rname, $nm);
-        # replace "\?" with ".", and "\*" with ".*" for regular expression
-        ($rname = quotemeta $wildname) =~ s/\\\?/./g;
-        $rname =~ s/\\\*/.*/g;
+        my $nm;
         foreach $nm (@names) {
-            $nm = $nm->cFileName;
-            # make sure that FindFile behaves
-            # (otherwise "*.jpg" matches things like "a.jpg_original"!)
-            next unless $nm =~ /^$rname$/i;
             next if $nm eq '.' or $nm eq '..';  # don't match "." and ".."
             my $file = "$dir$nm";       # add back directory name
             push @files, $file;
@@ -4478,7 +4474,7 @@ sub FindFileWindows($$)
     if ($evalWarning) {
         chomp $evalWarning;
         $evalWarning =~ s/ at .*//s;
-        Warn "Error: [Win32::FindFile] $evalWarning - $wildfile\n";
+        Warn "Error: $evalWarning - $wildfile\n";
         undef @files;
         EFile($wildfile);
         ++$countBad;
