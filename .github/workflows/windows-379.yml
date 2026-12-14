@@ -1,0 +1,46 @@
+name: Windows Unicode filenames (ExifTool 379)
+on:
+  push:
+    branches: [test/windows-unicode-379]
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare Win32 modules
+        run: |
+          perl -V:version -V:archname
+          perl -MWin32::API -MWin32API::File -e 'print qq(Win32::API $Win32::API::VERSION, Win32API::File $Win32API::File::VERSION\n)'
+          if ($LASTEXITCODE) { throw "Strawberry Perl Win32 modules unavailable" }
+          $url = 'https://cpan.metacpan.org/authors/id/G/GR/GRIAN/Win32-FindFile-0.15.tar.gz'
+          Invoke-WebRequest $url -OutFile FindFile.tar.gz
+          if ((Get-FileHash FindFile.tar.gz).Hash -ne 'bfd4ef029f0a0e0d0c952d8bdc1bbfdf1ca63e4bb120752d35597e4e9a6e9578') { throw 'Invalid CPAN digest' }
+          tar xzf FindFile.tar.gz
+          Set-Location Win32-FindFile-0.15
+          perl Makefile.PL
+          gmake
+          if ($LASTEXITCODE) { throw "Win32::FindFile build failed" }
+          "PERL5LIB=$pwd\blib\lib;$pwd\blib\arch" >> $env:GITHUB_ENV
+      - name: Check environment and source revisions
+        run: |
+          perl -MWin32::FindFile -e 'print qq(Win32::FindFile $Win32::FindFile::VERSION\n)'
+          if ($LASTEXITCODE) { throw "Win32::FindFile unavailable" }
+          git worktree add --detach ../base 6219b531484ad790d7fcfa5732d5a9f42ff9e5b7
+          git worktree add --detach ../pr379 9e934a789260ca91b76bf03110086185625002d2
+          git worktree add --detach ../release a0eb57a5eb9f043bd67530fec6efece88931bb64
+      - name: Original base (13.45)
+        continue-on-error: true
+        run: python .github/windows-unicode.py ../base
+      - name: Submitted PR (9e934a78)
+        continue-on-error: true
+        run: python .github/windows-unicode.py ../pr379
+      - name: Upstream (13.68)
+        run: python .github/windows-unicode.py ../release
